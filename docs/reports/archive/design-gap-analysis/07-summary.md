@@ -1,3 +1,5 @@
+<!-- status: archived; archived-on: 2026-12-03; current-entry: docs/tasks/active.md -->
+
 # 07 — 总结：僵局根因与破局建议
 
 > 汇总 01~06 的发现，回答用户三个疑问，并给出破局路径。
@@ -148,6 +150,6 @@ revoke 可观测降级、G-5 的 UTC 分桶、时序侧信道），这些都已�
 止血冲刺收官后**未**回到 T3-3，而是启动 **core-completeness 冲刺**（聚焦 webui+CP+Agent 核心模块剩余缺口）——
 **T3-3 Python SDK 按产品决策推后**（暂无消费方）。已完成 **CC-1**（file_deleted，PR #47/D-017）、
 **CC-2**（queue_max_size，PR #48）；下一步 **CC-3**（bucket policy/lifecycle）。
-该冲刺的权威 tracker = `docs/tasks/core-completeness.md`，当前入口 = `docs/tasks/active.md`。
+该冲刺的权威 tracker = `docs/tasks/archive/core-completeness.md`，当前入口 = `docs/tasks/active.md`。
 
 > 注：本节以上内容为止血冲刺收尾时（2026-07-04）的快照；上面"主线回到 T3-3"的原判断已被 core-completeness 冲刺取代。

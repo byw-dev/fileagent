@@ -7,6 +7,47 @@
 
 ---
 
+## 存储后端选择（先读）
+
+对象存储有两个后端：**MinIO 是过渡默认**（D-036 自持镜像），**SeaweedFS CE 是目标**（D-037）。
+同一环境只跑一家；本文其余章节默认描述 MinIO 后端，凡是 MinIO 专属的步骤都已标注。
+`FA_STORAGE` 只用于脚本（冒烟），部署时由存储端点与 CP 的 `STORAGE_EVENT_SOURCE` 决定用哪家。
+
+| 维度 | MinIO（过渡默认） | SeaweedFS CE（D-037 目标） |
+|---|---|---|
+| 部署拓扑 | `deploy/docker-compose.dev.yml` / `docker-compose.prod.yml` 里的 `minio` 服务 | `deploy/docker-compose.seaweedfs.yml`（master / volume / filer + 内嵌 S3） |
+| 镜像来源 | 自持私有 GHCR，按 digest 钉定，需 `docker login ghcr.io`（§0.1） | Docker Hub `chrislusf/seaweedfs`，compose 按 digest 钉定，无需登录 |
+| 初始化 | `deploy/scripts/init-minio.sh`（`mc`；命令式 IAM + webhook） | `render-seaweedfs-configs.sh` 渲染 + `init-seaweedfs.sh`（声明式 IAM，配置在 `deploy/seaweedfs/`） |
+| 事件源 | MinIO `notify_webhook` → CP `/internal/minio-event`（默认 `STORAGE_EVENT_SOURCE=minio_webhook`） | CP 进程内订阅 filer 元数据（`SubscribeLocalMetadata`）+ S3 `HEAD` 回读；**存储侧没有事件配置** |
+| 冒烟/开关 | `bash deploy/scripts/smoke.sh` | `FA_STORAGE=seaweedfs bash deploy/scripts/smoke.sh` |
+
+SeaweedFS 后端需要覆盖的环境变量（CP 侧；**变量名沿用 `MINIO_*`**，改名不在本次范围）：
+
+| 变量 | 值 / 说明 |
+|------|-----------|
+| `STORAGE_EVENT_SOURCE` | `seaweedfs_filer`（默认 `minio_webhook`）；未知值启动即失败，不回退 |
+| `SEAWEEDFS_FILER_GRPC_ADDR` | filer gRPC 地址 `host:port`，该事件源必填 |
+| `SEAWEEDFS_FILER_INSECURE` | 必须**显式** `true`：当前只支持明文，未设置则 CP 拒绝启动（fail-closed） |
+| `MINIO_ENDPOINT` / `MINIO_PUBLIC_ENDPOINT` | SeaweedFS 的 S3 API 地址（内部 / 对客户端可达），`host:port` 无 scheme |
+| `MINIO_ACCESS_KEY` / `MINIO_SECRET_KEY` | 渲染进 `s3.json` 的 CP 身份（`SW_CP_ACCESS_KEY` / `SW_CP_SECRET_KEY`，见 `deploy/seaweedfs/env-defaults.sh`） |
+| `MINIO_ROLE_ARN` | MinIO 默认 `arn:aws:iam:::role/agent-role`；SeaweedFS 渲染的是 **12 个零账号段** `arn:aws:iam::000000000000:role/agent-role`，两者不可混用 |
+
+另有两个常用可调项：`SEAWEEDFS_RESUME_MARGIN`（默认 60s，重连续订的回退余量）与
+`SEAWEEDFS_CLIENT_ID` / `SEAWEEDFS_CLIENT_NAME`（多 CP 实例对同一 filer 时的订阅身份）。
+
+**当前限制（截至本次文档）**：
+
+- filer gRPC **只有 mTLS、没有令牌鉴权**，且是全权限端口；mTLS 归 B7。mTLS 就位前，明文是
+  **每次部署显式 opt-in**（`SEAWEEDFS_FILER_INSECURE=true`），该端口必须留在内网、不要照原样发布。
+- `docker-compose.prod.yml` 目前仍是 MinIO 形态（CP 端点写死 `minio:9000`，无 `STORAGE_EVENT_SOURCE`）；
+  SeaweedFS 拓扑目前经 dev compose + `docker-compose.seaweedfs.yml` 组合验证（`smoke.sh` 即此形态），
+  prod compose 接入不在本次文档范围。
+- SeaweedFS 4.48 的元数据日志默认永久保留；`fs.log.purge` 以**整天**为粒度，清到游标之前会让订阅
+  **静默跳过**该段。CP 启动时自检游标是否早于最早日志，越界告警并落 `storage_event_marks`，运维细节见
+  [`operations.md`](operations.md)「SeaweedFS 运维」。
+
+---
+
 ## 0. 前置依赖
 
 Control Plane 启动时会**快速失败**（fail-fast）——任一依赖不可达即退出（无重试循环），
@@ -17,12 +58,16 @@ Control Plane 启动时会**快速失败**（fail-fast）——任一依赖不�
 | PostgreSQL | 15+ | 持久化（迁移在 CP 启动时自动应用） |
 | Redis | 7+ | 在线状态 TTL / 锁 / 限流 |
 | NATS | 2.x（**JetStream 开启**，`-js`） | 事件总线 |
-| MinIO | 近期版本 | 对象存储（浏览器/agent 直传直下，需可达） |
+| 对象存储 | MinIO（默认）或 SeaweedFS CE（D-037 目标） | 浏览器/agent 直传直下，需可达；二选一，见上一节 |
 
-> **网络可达性**：文件上传/下载走**浏览器/agent ↔ MinIO 直连**（CP 只签发 presigned URL），
-> 因此 MinIO 的对外地址必须对客户端可达，而不仅仅对 CP 可达。
+> **网络可达性**：文件上传/下载走**浏览器/agent ↔ 对象存储直连**（CP 只签发 presigned URL），
+> 因此对象存储的对外地址必须对客户端可达，而不仅仅对 CP 可达。
 
-### 0.1 MinIO 镜像从哪来（D-036，必读）
+### 0.1 MinIO 镜像从哪来（D-036，仅 MinIO 后端，必读）
+
+> **本节只适用于 MinIO 后端。** SeaweedFS 后端用的是 Docker Hub 上公开的 `chrislusf/seaweedfs`
+> （compose 按 digest 钉定），既不需要 `docker login ghcr.io`，也不需要下面的离线导入流程；
+> 它的镜像就位步骤见 §A.3.2。
 
 上游已经**没有任何公共通路**能拉到 MinIO 镜像：Docker Hub 的 `minio/minio` / `minio/mc`
 与 `dl.min.io` 的 `mc` 下载在 2026 年被移除，`quay.io/minio/minio` 此后也不再公开可读
@@ -46,7 +91,7 @@ ghcr.io/byw-dev/minio@sha256:a66e1fd7e5cc10cbbc4d5a24bb4b81ae3a17b4000db6535e450
 **① 能访问 GitHub 的环境** —— 私有 package，先登录：
 
 ```bash
-docker login ghcr.io -u <github-user>          # 需要 read:packages 的 PAT
+docker login ghcr.io -u "<github-user>"         # 换成 GitHub 用户名；需要 read:packages 的 PAT
 docker compose -f deploy/docker-compose.prod.yml pull minio
 ```
 
@@ -179,17 +224,22 @@ grep -q '^FA_MINIO_IMAGE=' deploy/.env 2>/dev/null || printf '\n# 离线镜像�
 
 一条命令拉起 PG / Redis / NATS / MinIO / Control Plane（含 Web UI）/ Caddy 网关。
 
+> **该 compose 目前是 MinIO 形态**（CP 的 S3 端点写死 `minio:9000`，也没有 `STORAGE_EVENT_SOURCE`）。
+> SeaweedFS 目标后端目前用 `docker-compose.seaweedfs.yml` 单独起拓扑，接入步骤见 §A.3.2。
+
 > ⚠️ **这是 dev / PoC 形态**，用于快速跑通与本地演示，**不是加固的生产拓扑**：默认口令、且 MinIO 为便利
 > **直接发布到宿主机**。CP↔MinIO（内网 `MINIO_ENDPOINT`）与客户端（公网 `MINIO_PUBLIC_ENDPOINT`）
-> 两个 endpoint **已拆分**（D-024），CP 流量留在内网、不再 hairpin。**生产**还应经 TLS 网关暴露 MinIO
+> 两个 endpoint **已拆分**（D-024），CP 流量留在内网、不再 hairpin。**生产**还应经 TLS 网关暴露对象存储
 > 并把 `MINIO_PUBLIC_ENDPOINT` 指向网关地址（网关无关，Caddy/nginx 皆可）而非直接发布到宿主机。
 
-### A.1 配置
+### A.1 配置（MinIO 后端）
 
 在 `deploy/` 下建一个 `.env`（与 compose 同级）覆盖默认口令/密钥（默认值仅供 PoC，**生产必须改**）：
 
 ```dotenv
 POSTGRES_PASSWORD=<强随机>
+# 以下 MINIO_ROOT_* / CP_ADMIN_* / INTERNAL_WEBHOOK_SECRET 均为 MinIO 后端专属；
+# SeaweedFS 的 CP 身份由 deploy/seaweedfs/s3.json.tpl + SW_* 渲染而来（§A.3.2）。
 MINIO_ROOT_USER=<改我>
 MINIO_ROOT_PASSWORD=<强随机>
 # Control Plane 的真实 IAM 用户凭据；须与 A.3 初始化命令一致。
@@ -225,17 +275,20 @@ docker compose -f deploy/docker-compose.prod.yml up -d --build
 CP 依赖各服务 healthcheck，会等其就绪后再启动；启动时自动应用内嵌迁移
 （日志出现 `db migrate: migrations applied successfully`）。
 
-### A.3 初始化 MinIO
+### A.3 初始化对象存储
+
+#### A.3.1 MinIO 后端（prod compose 当前形态）
 
 建桶（`data-sensor`、`tmp-uploads`）+ 生命周期 + webhook + Control Plane 最小权限 IAM 用户，并用该
 用户自检 CP 运行时真正会用到的三件事：STS AssumeRole、建桶（`POST /api/v1/buckets`）、预签名下载。
 脚本可幂等重跑：
 
 ```bash
-MINIO_ENDPOINT=http://localhost:9000 \
-MINIO_ROOT_USER=<同上> MINIO_ROOT_PASSWORD=<同上> \
-CP_ADMIN_ACCESS_KEY=<同 A.1> CP_ADMIN_SECRET_KEY=<同 A.1> \
-WEBHOOK_AUTH_TOKEN=<同 INTERNAL_WEBHOOK_SECRET> \
+# `<...>` 换成实际值：root 凭据取自 A.1，CP_ADMIN_* 与 WEBHOOK_AUTH_TOKEN 也取自 A.1
+MINIO_ENDPOINT="http://localhost:9000" \
+MINIO_ROOT_USER="<同上>" MINIO_ROOT_PASSWORD="<同上>" \
+CP_ADMIN_ACCESS_KEY="<同 A.1>" CP_ADMIN_SECRET_KEY="<同 A.1>" \
+WEBHOOK_AUTH_TOKEN="<同 INTERNAL_WEBHOOK_SECRET>" \
 bash deploy/scripts/init-minio.sh
 ```
 
@@ -258,12 +311,13 @@ bash deploy/scripts/init-minio.sh
 > 何况 `minio/mc` 也已经拉不到了（D-036）。`mc` 现在**只能**从这个服务端镜像里取。
 >
 > ```bash
-> docker run --rm --network <compose 网络> \
+> # 把每个 "<...>" 换成实际值（网络名见 `docker network ls`）
+> docker run --rm --network "<compose 网络>" \
 >   -v "$PWD/deploy/scripts:/s:ro" \
->   -e MINIO_ENDPOINT=http://minio:9000 \
->   -e MINIO_ROOT_USER=<同上> -e MINIO_ROOT_PASSWORD=<同上> \
->   -e CP_ADMIN_ACCESS_KEY=<同 A.1> -e CP_ADMIN_SECRET_KEY=<同 A.1> \
->   -e WEBHOOK_AUTH_TOKEN=<同 INTERNAL_WEBHOOK_SECRET> \
+>   -e MINIO_ENDPOINT="http://minio:9000" \
+>   -e MINIO_ROOT_USER="<同上>" -e MINIO_ROOT_PASSWORD="<同上>" \
+>   -e CP_ADMIN_ACCESS_KEY="<同 A.1>" -e CP_ADMIN_SECRET_KEY="<同 A.1>" \
+>   -e WEBHOOK_AUTH_TOKEN="<同 INTERNAL_WEBHOOK_SECRET>" \
 >   --entrypoint bash ghcr.io/byw-dev/minio@sha256:a66e1fd7e5cc10cbbc4d5a24bb4b81ae3a17b4000db6535e450c0efbdc447fee /s/init-minio.sh
 > ```
 >
@@ -271,6 +325,100 @@ bash deploy/scripts/init-minio.sh
 > 上游已无供给）；`--entrypoint bash` 是必须的，镜像默认 entrypoint 是 MinIO 自己的启动脚本。容器内用
 > compose 网络里的服务名 `minio:9000`，不是宿主的 `localhost:9000`。脚本刻意不依赖 grep/sed/awk，
 > 正是为了能在这个只带 mc + curl 的镜像里跑完。
+
+#### A.3.2 SeaweedFS 后端（D-037 目标）
+
+SeaweedFS 后端**不用** `init-minio.sh`：身份与策略是声明式的（`deploy/seaweedfs/{iam,s3}.json.tpl`），
+由渲染脚本落成 JSON 后由 filer 在启动时加载；初始化脚本只建桶、配生命周期并做三项自检。
+
+顺序：**生成凭据 → 渲染 → 起拓扑 → 初始化 → 写 CP 的 `EnvironmentFile` → 重启 CP**。凭据必须在渲染前
+定好（它们会被写进 `s3.json` / `iam.json`，之后改凭据要重新渲染并重启 filer）。
+
+```bash
+# 把 `<...>` 换成实际值；示例用 openssl 现生成，需要固定凭据时把生成的串写死即可。
+# 1) 存储侧凭据（覆盖 deploy/seaweedfs/env-defaults.sh 里的 dev 占位值）
+export SW_ADMIN_ACCESS_KEY="$(openssl rand -hex 16)"
+export SW_ADMIN_SECRET_KEY="$(openssl rand -hex 24)"
+export SW_CP_ACCESS_KEY="$(openssl rand -hex 16)"
+export SW_CP_SECRET_KEY="$(openssl rand -hex 24)"
+export SW_STS_SIGNING_KEY="$(openssl rand -base64 32)"                # 必须 base64 且解码 ≥16 字节
+export SW_AGENT_ROLE_ARN="arn:aws:iam::000000000000:role/agent-role"  # 12 个零账号段
+
+# 2) 先渲染，再 up。反了的话 docker 会为不存在的 bind mount 静默建出空目录，
+#    filer 随后以一个与真实原因无关的错误启动失败。
+bash deploy/scripts/render-seaweedfs-configs.sh
+
+# 3) 起拓扑（master / volume / filer + 内嵌 S3）。宿主端口默认 39333 / 38333 / 38888 / 38889
+docker compose -f deploy/docker-compose.seaweedfs.yml up -d --wait
+
+# 4) 初始化：建桶（data-sensor / tmp-uploads）+ 生命周期 + 三项自检（幂等）
+SW_S3_ENDPOINT="http://localhost:38333" bash deploy/scripts/init-seaweedfs.sh
+```
+
+CP 侧的存储配置要**覆盖** base（`controlplane/.env.example` 里 MinIO 的默认值）。顺序固定为
+**base 先、override 后**，让后加载的覆盖先加载的：
+
+- **systemd**：在同一个 unit 里按顺序写两个 `EnvironmentFile=`（后出现的文件覆盖前面的同名变量）：
+
+  ```ini
+  # /etc/systemd/system/controlplane.service（片段）
+  # base：复制自 controlplane/.env.example
+  EnvironmentFile=/etc/fileagent/controlplane.env
+  # override：必须排在 base 之后（同名变量后者胜出）
+  EnvironmentFile=/etc/fileagent/controlplane.seaweedfs.env
+  ```
+
+- **shell / 手工启动**：同样先 base、后 override，并且**用 `&&` 串起来**——任一 `source` 失败就不要再启动：
+  `set -a && source <base> && source <override> && set +a && ./bin/controlplane`。
+  **不要用分号**：`set -a; source <base>; source <override>; set +a; ./bin/controlplane` 在 `source`
+  失败后仍会继续，`set +a` 成功会掩盖失败，CP 可能带着不完整的环境启动。
+  反过来（先 override、后 base）会让 MinIO 默认值把 SeaweedFS 的设置盖回去。systemd 部署不需要这条
+  命令链：按上面的顺序列好两个 `EnvironmentFile=`，然后 `daemon-reload` + `restart`。
+
+override 文件内容（`/etc/fileagent/controlplane.seaweedfs.env`，权限 0600——里面有 CP 密钥）。
+注释必须独占一行：systemd 的 `EnvironmentFile` **不识别行尾注释**，会把 `# ...` 一起读进变量值：
+
+```dotenv
+# 只放 SeaweedFS 需要覆盖的变量；base 文件里的其余配置保持不变
+STORAGE_EVENT_SOURCE=seaweedfs_filer
+# filer gRPC：CP 跑在容器里时改成 seaweed-filer:18888
+SEAWEEDFS_FILER_GRPC_ADDR=127.0.0.1:38889
+SEAWEEDFS_FILER_INSECURE=true
+# S3 端点：CP 跑在容器里时改成 seaweed-filer:8333
+MINIO_ENDPOINT=127.0.0.1:38333
+# 换成对 agent / 浏览器可达的 host:port（含宿主 LAN IP 与 SeaweedFS S3 端口）
+MINIO_PUBLIC_ENDPOINT="<宿主 LAN IP>:38333"
+MINIO_ACCESS_KEY="<渲染时用的 SW_CP_ACCESS_KEY>"
+MINIO_SECRET_KEY="<渲染时用的 SW_CP_SECRET_KEY>"
+MINIO_ROLE_ARN=arn:aws:iam::000000000000:role/agent-role
+```
+
+> 单文件写法也可以：把上面这些变量**接在 base 文件后面**或直接合并进同一个
+> `EnvironmentFile`，保证同名变量在 base 之后出现即可。
+
+> 写好后先 reload 再 restart：`sudo systemctl daemon-reload && sudo systemctl restart controlplane`。
+> 改 **unit 文件本身**（例如新增上面那个 `EnvironmentFile=`）必须先 `daemon-reload`；只改
+> `EnvironmentFile` **指向的文件内容**时 reload 不是必须，但**仍要 `restart`** 才会重新读取。
+> **容器部署**没有这个文件：要直接改
+> `docker-compose.prod.yml` 里 CP 的 `environment`（那里这些值是写死的；prod compose 尚未接入
+> SeaweedFS，见文首「当前限制」）。
+
+> **lifecycle 规则只存不执行**：`init-seaweedfs.sh` 写入的 `tmp-uploads` 到期规则与 `data-sensor` 的
+> abort-incomplete-multipart 规则会被 SeaweedFS 4.48 **存下并回读**，但服务端**不会自己执行**；要真正
+> 生效还需要一个额外的 lifecycle worker（当前仍是空缺，脚本结尾会打印该提醒）。MinIO 后端的同类规则由
+> MinIO 自己执行，不需要额外组件。
+
+> **改凭据 = 重新 render + 重启 filer**：脚本不能替你重启 filer，`s3.json` / `iam.json` 只在 filer
+> 启动时加载。渲染产物落在 `deploy/config/seaweedfs/`（gitignored；目录 0700、文件 0644——filer 容器内
+> 以 uid 1000 读取 bind mount，权限过严会让 S3 网关加载配置失败）。
+>
+> **依赖**：渲染脚本需要 `python3`（只用标准库，不需要 pip）；初始化脚本需要 `aws`（AWS CLI **v2**）
+> + `curl` ≥ 7.75（`--aws-sigv4`）。初始化脚本自建私有 AWS 配置目录（`mktemp` + trap 清理），
+> 不读也不写 `~/.aws`。
+>
+> **事件源在 CP 侧，不在存储侧**：SeaweedFS 没有 S3 桶通知（`notification.toml` 已被 D-037 否决），
+> 所以没有 webhook 可配；CP 启动后直接订阅 filer 元数据日志，再按 S3 `HEAD` 回读落账。
+> 元数据订阅、游标与对账告警的运维见 [`operations.md`](operations.md)「SeaweedFS 运维」。
 
 ### A.4 TLS
 
@@ -304,8 +452,11 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now controlplane
 ```
 
-> `controlplane.env` 里连接串指向真实 PG/Redis/NATS/MinIO 主机；`BOOTSTRAP_ADMIN_CREDENTIALS_FILE`
+> `controlplane.env` 里连接串指向真实 PG/Redis/NATS/对象存储（MinIO 或 SeaweedFS）主机；
+> `BOOTSTRAP_ADMIN_CREDENTIALS_FILE`
 > 用相对路径（默认 `bootstrap_admin_credentials.txt`）即写入 `StateDirectory`（`/var/lib/fileagent`）。
+> SeaweedFS 后端还要加 `STORAGE_EVENT_SOURCE=seaweedfs_filer` + `SEAWEEDFS_FILER_GRPC_ADDR` +
+> `SEAWEEDFS_FILER_INSECURE=true`（见文首「存储后端选择」）。
 
 TLS：CP 本身是明文 HTTP(:8080)/gRPC(:9090)，前置 Caddy/nginx 终结 TLS（见 §10.4 / 路径 A Caddyfile）。
 
@@ -391,7 +542,7 @@ Error，不是 Fatal），进程非零退出）。窗口内 `/healthz` 照常 20
 
 | 终局字段特征 | 含义 | 处置 |
 |------|------|------|
-| `s3_code=SignatureDoesNotMatch` | secret 与存储侧不一致（含轮换后漏改） | 对齐 `MINIO_SECRET_KEY` 与存储侧 CP 身份；若要轮换用 `CP_ADMIN_ROTATE=1` 重跑 init |
+| `s3_code=SignatureDoesNotMatch` | secret 与存储侧不一致（含轮换后漏改） | 对齐 `MINIO_SECRET_KEY` 与存储侧 CP 身份。**MinIO 后端**：要轮换用 `CP_ADMIN_ROTATE=1` 重跑 `init-minio.sh`（该开关只属于 MinIO 脚本）。**SeaweedFS 后端**：没有等价开关——改 `SW_CP_SECRET_KEY` 后重新 `render-seaweedfs-configs.sh`、重启 `seaweed-filer`，再同步 CP 与 `EnvironmentFile` 并重启 CP |
 | `s3_code=InvalidAccessKeyId` | CP 身份不存在于存储侧 | 全新环境：先跑 init 脚本再重启 CP；已初始化环境：检查 `MINIO_ACCESS_KEY` 是否被改 |
 | `s3_code=NoSuchBucket` | 探测桶不存在 | 全新环境先跑 init；自定义 `MINIO_STARTUP_CHECK_BUCKET` 的桶要事先创建（MinIO 的 init 固定只建 `data-sensor` 与 `tmp-uploads` 两个桶，其他桶不建；SeaweedFS 可用 `SW_BUCKET_DATA`） |
 | `http_status=200` 且无 `s3_code` | 200 但不是该桶的 S3 列表响应 | `MINIO_ENDPOINT` 可能指向了别的服务/被网关错误路由，核对 S3 API 地址 |
@@ -422,5 +573,9 @@ Error，不是 Fatal），进程非零退出）。窗口内 `/healthz` 照常 20
 - 运维手册（配置参考 / 升级 / 备份 / 排障）：[`operations.md`](operations.md)
 - 部署产物：`controlplane/Dockerfile`、`deploy/docker-compose.prod.yml`、`deploy/caddy/Caddyfile`、
   `deploy/systemd/*.service`、`deploy/windows/install-agent.ps1`
+- SeaweedFS 后端：`deploy/docker-compose.seaweedfs.yml`、`deploy/seaweedfs/`（`iam.json.tpl` /
+  `s3.json.tpl` / `filer.toml` / `env-defaults.sh`）、`deploy/scripts/render-seaweedfs-configs.sh`、
+  `deploy/scripts/init-seaweedfs.sh`
 - 架构背景：`docs/design/system-design.md §10`
-- 决策：`DECISIONS.md` D-022（Web UI 嵌入）、D-023（迁移嵌入 + 部署形态）
+- 决策：`DECISIONS.md` D-022（Web UI 嵌入）、D-023（迁移嵌入 + 部署形态）、D-036（MinIO 镜像自持，
+  过渡）、D-037（SeaweedFS 目标后端 + 事件源与删桶语义）

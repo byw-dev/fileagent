@@ -1,3 +1,5 @@
+<!-- status: archived; archived-on: 2026-12-03; current-entry: docs/tasks/active.md -->
+
 # T3-5 审计与文档收口 Checklist（供 AI 执行）
 
 > 目标：把 T3-5（字段统一 + Bug 修复）从“部分完成”收口到“已完成”，并同步更新任务清单、技术决策、设计文档状态说明。  
@@ -117,7 +119,7 @@
 
 ## 2.5 生成审计报告归档
 
-- [ ] 新增文档：`docs/reports/t3-5-audit-2026-05-12.md`
+- [ ] 新增文档：`docs/reports/archive/t3-5-audit-2026-05-12.md`
 - [ ] 内容至少包含：
     - [ ] 审计范围
     - [ ] 字段映射差异表
@@ -157,7 +159,7 @@ AI 最终回复必须包含以下结构：
 2. [ ] 形成差异清单（as-is vs to-be）
 3. [ ] 先改 `DECISIONS.md`（规范口径）
 4. [ ] 再改 `docs/tasks/active.md` 与 `TASK_LIST.md`（状态口径）
-5. [ ] 最后生成 `docs/reports/t3-5-audit-2026-05-12.md`
+5. [ ] 最后生成 `docs/reports/archive/t3-5-audit-2026-05-12.md`
 6. [ ] 输出统一总结（含 T3-6/T3-3 影响）
 
 ---
@@ -170,6 +172,6 @@ AI 最终回复必须包含以下结构：
 2) 输出差异清单并标注 P0/P1/P2。
 3) 更新 DECISIONS.md（修复编号冲突，补 D-009 实施状态/修订说明）。
 4) 更新 docs/tasks/active.md 与 TASK_LIST.md，确保状态口径一致。
-5) 生成 docs/reports/t3-5-audit-2026-05-12.md，附证据链接。
+5) 生成 docs/reports/archive/t3-5-audit-2026-05-12.md，附证据链接。
 6) 明确回答：T3-5 是否可关闭，以及对 T3-6/T3-3 的影响。
 要求：不得猜测完成度；所有“已完成”必须有证据。

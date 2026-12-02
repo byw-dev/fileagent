@@ -1,3 +1,5 @@
+<!-- status: archived; archived-on: 2026-12-03; current-entry: docs/tasks/active.md -->
+
 # IC-2a PoC 决策闸门
 
 真实 PostgreSQL 15，2026-09-10；生产 sqlc 查询 + 生产回查方法，测试 DBTX 层单分支变异。

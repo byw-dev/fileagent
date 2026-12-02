@@ -194,4 +194,4 @@
 | P3-P9 | REST handler 覆盖率不足（DownloadURL 47.6%，MinioEventHandler.Handle 0%，authdb 0%） | 测试覆盖 | 🟡 P1 |
 | P3-P10 | queue 包覆盖率不足（79.5% < 80%，Open 错误路径 62.5%） | 测试覆盖 | 🟢 P2 |
 
-详细根因与修复方案见 `docs/reports/phase3-readiness-audit.md`（已归档）。
+详细根因与修复方案见 `docs/reports/archive/phase3-readiness-audit.md`（已归档）。

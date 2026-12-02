@@ -6,6 +6,14 @@ v1.0  第一版共十章
 
 2025
 
+> **存储后端现状（本文的阅读前提）**：对象存储的目标后端是 **SeaweedFS CE**（D-037），
+> **MinIO 只是过渡默认**（D-036 自持镜像）。冒烟脚本用 `FA_STORAGE` 选后端（默认 `minio`）；
+> 部署时由存储端点与 CP 的 `STORAGE_EVENT_SOURCE` 决定（默认 `minio_webhook` / `seaweedfs_filer`）。
+> **本文其余部分仍以 MinIO 描述现状**，历史章节保留过渡形态、不做全文改写；凡与实现不一致处，
+> 以 `controlplane/internal/storage` 与 `deploy/` 为准。SeaweedFS 的部署与运维见
+> [`docs/ops/deployment.md`](../ops/deployment.md) / [`docs/ops/operations.md`](../ops/operations.md)，
+> 与 MinIO 的实质差异集中在事件源与删桶语义（§6.5、D-037）。
+
 ---
 
 ## 目录
@@ -51,7 +59,7 @@ v1.0  第一版共十章
   - 5.11 对外 REST API 设计
   - 5.12 Go 项目结构
 - 第六章 存储层设计
-  - 6.1 MinIO 部署模式
+  - 6.1 MinIO 部署模式（过渡默认）
   - 6.2 Bucket 规划与命名约定
   - 6.3 ACL 与 Policy 设计
   - 6.4 STS AssumeRole 凭据下发机制
@@ -116,8 +124,8 @@ v1.0  第一版共十章
 | **采集器管理** | 注册、审批、吊销、状态监控 | 支持数十台，可扩展至数百台 |
 | **指令下发** | 列目录、下发采集任务、配置规则 | gRPC 双向流 |
 | **文件采集** | Watch 模式 / Scheduled 模式 | 支持 inotify 与定时轮询混合 |
-| **文件上传** | 分片上传、断点续传、幂等去重 | Agent 直传 MinIO |
-| **对象存储** | Bucket 管理、ACL、事件通知 | MinIO MNMD |
+| **文件上传** | 分片上传、断点续传、幂等去重 | Agent 直传对象存储（MinIO 过渡默认 / SeaweedFS 目标） |
+| **对象存储** | Bucket 管理、ACL、事件通知 | MinIO（过渡默认）或 SeaweedFS CE（D-037 目标） |
 | **文件索引** | 路径规则归类、文件条目查询 | PostgreSQL |
 | **Web UI** | 管理后台、文件浏览与下载 | React + Ant Design Pro |
 | **事件系统** | 监听上传/采集器上下线，Webhook/MQ | NATS 事件总线 |
@@ -140,7 +148,7 @@ v1.0  第一版共十章
 | **超级管理员**      | 系统唯一最高权限用户    | 用户管理、采集器审批、系统配置    |
 | **普通管理员**      | 操作采集器与文件规则    | 下发任务、查看日志、配置事件规则   |
 | **只读用户**       | 查询和下载文件       | 文件搜索、预签名下载         |
-| **Edge Agent** | 运行在边缘设备上的采集程序 | 接收指令、扫描文件、上传 MinIO |
+| **Edge Agent** | 运行在边缘设备上的采集程序 | 接收指令、扫描文件、上传对象存储 |
 | **SDK 调用方**    | 内部系统通过 SDK 接入 | 查询文件条目、获取下载链接      |
 
 ## 1.4 整体架构图
@@ -163,9 +171,9 @@ v1.0  第一版共十章
 │                       gRPC/TLS │        │ Admin API    │ 事件   │
 │  ┌──────────────┐              │        │              │ 通知   │
 │  │  Edge Agent  │◄─────────────┘   ┌────▼────────┐     │        │
-│  │  (Go 单二进制)│                  │    MinIO    │─────┘       │
-│  │  Win/Linux   │  S3 API/TLS(直传) │  对象存储   │             │
-│  └──────────────┘─────────────────►│  MNMD 集群  │              │
+│  │  (Go 单二进制)│                  │   对象存储   │─────┘       │
+│  │  Win/Linux   │  S3 API/TLS(直传) │ MinIO(过渡) │             │
+│  └──────────────┘─────────────────►│ SeaweedFS   │              │
 │                                    └─────────────┘              │
 │                                                                 │
 │  ┌───────────────────────────────────┐                          │
@@ -179,11 +187,14 @@ v1.0  第一版共十章
 └─────────────────────────────────────────────────────────────────┘
 ```
 
-> **对象事件通路（现状 / 目标）**：MinIO 的 `ObjectCreated` / `ObjectRemoved` 事件经
+> **对象事件通路（现状 / 目标）**：MinIO 后端（过渡默认）的 `ObjectCreated` / `ObjectRemoved` 事件经
 > **HTTP webhook** 直接投递给 Control Plane（`POST /internal/minio-event`，见 §6.5），
 > **不经过 NATS**。NATS 在本系统中只承担 Control Plane 内部的事件发布与规则引擎消费。
-> 本文早期版本的架构图与 §2.1 曾描述为「MinIO → NATS」，与 §6.5 的配置自相矛盾且从未实现——
-> 已按实际链路更正。目标形态是改用 `notify_nats` + JetStream，见 **D-031**（排期在对账阶段 IC-11）。
+> 目标后端 SeaweedFS（D-037）**没有 S3 桶通知**：事件源改为 CP 进程内订阅 filer 元数据日志
+> （`SubscribeLocalMetadata`），再按 (bucket, key) 走 S3 `HEAD` 回读落账——事件只是低延迟提示，
+> L2 对账才是事实来源。本文早期版本的架构图与 §2.1 曾描述为「MinIO → NATS」，与 §6.5 的配置
+> 自相矛盾且从未实现，已按实际链路更正；`notify_nats` + JetStream 的旧目标（D-031）随 MinIO 降为
+> 过渡而失效。
 
 ---
 
@@ -195,10 +206,10 @@ v1.0  第一版共十章
 |-------------------|------------------|-------------------------------------------------|
 | **Control Plane** | Go (Gin)         | 核心业务逻辑：Agent 管理、任务调度、文件索引、API、事件引擎              |
 | **Edge Agent**    | Go (单二进制)        | 文件采集、上传、本地任务队列、与 Control Plane 长连接              |
-| **MinIO**         | MinIO MNMD       | 对象存储：Bucket 管理、ACL、STS、事件通知（→ CP webhook，D-031 后改投 JetStream） |
+| **对象存储**         | MinIO / SeaweedFS | 对象存储：Bucket 管理、ACL、STS、事件。MinIO 为过渡默认（事件 → CP webhook）；SeaweedFS 为目标（D-037，事件走 CP 内 filer 订阅 + S3 回读） |
 | **PostgreSQL**    | v15+             | 持久化：采集器、用户、文件索引、上传日志、事件规则                       |
 | **Redis**         | v7+              | Token 缓存、限流、短期状态、任务锁                            |
-| **NATS**          | v2.x（已开 JetStream） | 事件总线：Control Plane 内部事件发布 + 规则引擎消费、Webhook 分发。**不接收 MinIO 事件**（现状为 HTTP webhook，见 §6.5；目标改 `notify_nats`+JetStream，见 D-031）。当前代码仅用 core NATS |
+| **NATS**          | v2.x（已开 JetStream） | 事件总线：Control Plane 内部事件发布 + 规则引擎消费、Webhook 分发。**不接收对象存储事件**（MinIO 为 HTTP webhook、SeaweedFS 为 filer 订阅，见 §6.5）。当前代码仅用 core NATS |
 | **Nginx/Caddy**   | Caddy v2         | TLS 终止、反向代理、自动证书（公网 Let's Encrypt / 内网 ACME CA） |
 | **Web UI**        | React + AntD Pro | 管理后台、文件浏览器、事件规则配置                               |
 | **Prometheus**    | + Alertmanager   | 指标采集与告警                                         |
@@ -209,11 +220,11 @@ v1.0  第一版共十章
 系统严格区分控制平面（Control Plane）与数据平面（Data Plane）：
 
 - **控制平面**：负责所有管理类通信，包括 Agent 注册、指令下发、状态同步、凭据管理。流量经过 Control Plane 服务器。
-- **数据平面**：文件实际上传流量。Agent 获得短期 STS 凭据后，直接向 MinIO 上传，不经过 Control Plane 中转，避免服务器成为带宽瓶颈。
+- **数据平面**：文件实际上传流量。Agent 获得短期 STS 凭据后，直接向对象存储（MinIO 过渡默认 / SeaweedFS 目标）上传，不经过 Control Plane 中转，避免服务器成为带宽瓶颈。
 
 ```
 控制平面流量：Agent ──gRPC/TLS──► Control Plane ◄──HTTPS── Web UI / SDK
-数据平面流量：Agent ──S3 API/TLS──────────────────────────► MinIO
+数据平面流量：Agent ──S3 API/TLS──────────────────────────► 对象存储（MinIO / SeaweedFS）
 
 指令下发路径：Control Plane ──gRPC 服务端推送──► Agent
 凭据下发路径：Control Plane ──gRPC──► Agent（含 STS AK/SK/Token，TTL 1h）
@@ -225,11 +236,12 @@ v1.0  第一版共十章
 | 通信链路                         | 协议                 | 说明                                         |
 |------------------------------|--------------------|--------------------------------------------|
 | Agent ↔ Control Plane 控制信道   | gRPC / HTTP2 / TLS | 双向流：服务端推送指令，Agent 上报状态和日志                  |
-| Agent → MinIO 上传             | HTTPS (S3 API)     | 分片上传，Agent 持有短期 STS 凭据，直传不中转               |
+| Agent → 对象存储上传             | HTTPS (S3 API)     | 分片上传，Agent 持有短期 STS 凭据，直传不中转（MinIO / SeaweedFS 同一 S3 接口）               |
 | Web UI / SDK → Control Plane | HTTPS REST         | JSON，JWT Bearer 认证                         |
-| MinIO → NATS 事件              | Webhook (HTTP)     | MinIO 将对象事件推送到 NATS HTTP 接入点               |
+| MinIO → Control Plane 事件     | Webhook (HTTP)     | MinIO 后端：将对象事件推送到 CP `/internal/minio-event`（不经 NATS）               |
+| SeaweedFS → Control Plane 事件 | gRPC（filer 元数据订阅） | SeaweedFS 后端：CP 进程内订阅 filer 元数据日志，再按 S3 `HEAD` 回读落账（D-037） |
 | Control Plane → NATS         | NATS Client        | 发布 Agent 上下线等内部事件，触发事件规则                   |
-| Agent 下载预签名 URL              | HTTPS              | Control Plane 生成 MinIO 预签名 URL，SDK/浏览器直接下载 |
+| Agent 下载预签名 URL              | HTTPS              | Control Plane 生成对象存储预签名 URL，SDK/浏览器直接下载 |
 
 **选用 gRPC 的核心原因：**
 
@@ -1773,7 +1785,12 @@ controlplane/
 
 # 第六章 存储层设计
 
-## 6.1 MinIO 部署模式
+> **本章视角**：6.1–6.4、6.6 以 **MinIO** 描述过渡默认形态（D-036），保留作为历史与过渡参考；
+> **目标后端是 SeaweedFS CE**（D-037），与 MinIO 的实质差异见 §6.5「存储事件源双形态」以及
+> [`docs/ops/deployment.md`](../ops/deployment.md) / [`docs/ops/operations.md`](../ops/operations.md)。
+> 与代码不一致处，以 `controlplane/internal/storage` 为准。
+
+## 6.1 MinIO 部署模式（过渡默认）
 
 ### 6.1.1 模式对比
 
@@ -1890,9 +1907,10 @@ MINIO_VOLUMES="https://minio{1...4}.internal:9000/data{1...4} \
 > [`consistency-and-ingest.md`](./consistency-and-ingest.md) §1.3。**IC-4a（2026-09）已修 IC-BUG-6/9：
 > 失败语义 + 毒丸 + 死信表见本节末「失败语义与死信」；`queue_dir` 已迁至持久卷路径。IC-BUG-7 归 IC-4b。**
 >
-> 📌 **目标形态（D-031）**：本节的 `notify_webhook` 将改为 `notify_nats` + JetStream，
-> 以获得「投递与处理解耦 / 可重放 / 全局单调序号（供排序键与链路自证）」三项能力，排期在对账阶段（IC-11）。
-> 切换后 D-014 的共享密钥鉴权由 NATS creds/nkey/TLS 取代。
+> 📌 **目标形态已变更（D-037）**：原计划（D-031）把 `notify_webhook` 换成 `notify_nats` + JetStream，
+> 以获得「投递与处理解耦 / 可重放 / 全局单调序号」三项能力。D-037 把目标后端定为 SeaweedFS 后，
+> 这条 S3 通知路线不再演进：SeaweedFS 后端改用 CP 内的 filer 元数据订阅（见本节末
+> 「存储事件源双形态」），MinIO 的 webhook 只在过渡期保留。
 
 ```bash
 mc admin config set myminio notify_webhook:primary \
@@ -1928,6 +1946,9 @@ mc event add myminio/data-sensor arn:minio:sqs::primary:webhook \
 > `storage_event_marks` 待核对标记**（只写不消费，消费方是 L2 对账 IC-13）。
 > filer gRPC 无令牌鉴权（仅 mTLS，D-037 已知约束），本刀仅支持明文且必须显式
 > `SEAWEEDFS_FILER_INSECURE=true` 才启动（fail-closed）；mTLS 归 B7。
+> SeaweedFS 的 S3 平面**没有桶通知**（`notification.toml` 推送已被 D-037 否决），
+> 本节上面的 `mc admin config set notify_webhook` / `mc event add` 只对 MinIO 后端成立；
+> SeaweedFS 后端在存储侧**没有任何事件配置可做**，事件源完全在 CP 进程内。
 > 故障注入回归：断流重连 / filer 优雅重启 / CP 停机写入 / filer 硬杀四场景见
 > [`test/fault-injection/`](../../test/fault-injection/)（何时必须跑见其 README）。
 > **suppress 的处理（返工 3，N1 同状态确认）**：回读写入被更新的观察压制

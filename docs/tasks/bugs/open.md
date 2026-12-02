@@ -909,11 +909,11 @@ gRPC 侧逐个检查 `handleAgentMessage` 的四个分支。
 | **根因** | `dry_run_limit` 走的是**一条半截的链路**：CP 接收并校验（`<=0` 补 10、`>50` 夹到 50），**在响应端按它裁剪**（`for i, f := range result.GetFiles() { if i >= req.DryRunLimit { break } }`），但构造 `ServerMessage_PushRule` 时**不把它带给 agent**——`PushRuleCommand` / `CollectionRule` 里不存在这个字段。agent 侧是**硬编码常量** `defaultDryRunLimit = 10`，与请求无关，达限即 `filepath.SkipAll`。**于是 1–10 的请求值真实生效（CP 裁剪），11–50 被 agent 的固定上限压成 10** |
 | **精确位置** | `controlplane/internal/api/handler/agents.go` 的 **`TestRule`** 函数内：校验与夹取、构造 PushRule（未携带）、响应端按 limit 裁剪（**正是这一处让 1–10 生效**）。⚠️ 不要与 `grpcserver` 的 `handleDryRunResult` 混淆——那是 agent 回传结果的投递路径，不是本条所述的下发路径。⚠️ **行号刻意不写**——PR #109 给该文件加了 126 行，原记的 `:616-621`/`:643-656`/`:672-673` 已全部打偏；按函数名定位，不要按行号；`agent/cmd/agent/main.go:1096`（`const defaultDryRunLimit = 10`）、`:1136-1137`（达限 `filepath.SkipAll`，无截断日志）；`proto/v1/agent.proto` 的 `PushRuleCommand` / `CollectionRule` 无 limit 字段，`DryRunResult` 只有 `rule_id`/`files`/`error`，**无截断或总数字段** |
 | **后果** | **匹配数超过 10 时**，调用方（Web UI / SDK）请求 50 条预览**最多仍只拿到 10 条，且没有任何提示**——没有截断标记、没有警告、没有错误（`DryRunResult` 里压根没有这类字段）。API 契约上这个参数看起来完全生效（它被认真校验并夹取到 50），实际**有效上限恒为 10**。规则模板改错时，预览只看 10 条会让人误以为「匹配面就这么大」 |
-| **发现经过** | **PR #107 二轮 review 中被顺带撞见**——起因是核对 `phase-3-rft.md` 的「已落地」措辞是否过强，该文 `:866` 要求 `config.toml` 新增 `[collection].dry_run_limit`（注释写明「上限 50」），核实后发现 agent 既无该配置项、也不接收下发值。⚠️ **立卡时把性质写成了「参数收了不用」，三轮 review 读码证伪**（漏看了 CP 响应端的裁剪）——本条本身就是「只验证支持自己结论的那一半代码」的实例 |
+| **发现经过** | **PR #107 二轮 review 中被顺带撞见**——起因是核对 `docs/tasks/archive/phase-3-rft.md` 的「已落地」措辞是否过强，该文『`config.toml` 新增』一节要求 `config.toml` 新增 `[collection].dry_run_limit`（注释写明「上限 50」），核实后发现 agent 既无该配置项、也不接收下发值。⚠️ **立卡时把性质写成了「参数收了不用」，三轮 review 读码证伪**（漏看了 CP 响应端的裁剪）——本条本身就是「只验证支持自己结论的那一半代码」的实例 |
 | **所属模式** | ⚠️ **不是**「参数收了不用」的第 4 个实例——立卡时如此归类，**经 PR #107 三轮 review 证伪**：该参数在 CP 响应裁剪端**确实生效**（1–10），并非收了不用。它属于另一种形态：**同一个参数由两端各自设限，而其中一端从不知道另一端的值**，于是对外承诺的上限（50）与实际能力（10）长期不一致且无人发现。暂不立类（仅此一例） |
 | **修复** | 三选一，**建议 (a)**：(a) proto 增字段（只增不改，符合 `buf breaking` 约束——**三轮 review 已确认相容**，且在 `DryRunResult` 增 `truncated`/`total` 同样相容）→ CP 下发 → agent 用下发值、无值时回落 10，并在结果里带「是否被截断」标记；(b) 若判定该参数不该存在，则 CP 侧直接删掉接收与夹取，避免契约撒谎；(c) 最小止血：CP 在 `dry_run_limit != 10` 时返回 warning 说明「该参数当前不生效」。**不接受维持现状**——一个被认真校验却永不生效的参数，比没有这个参数更糟 |
 | **验收** | 请求 `dry_run_limit=50` 且 base_path 下有 >10 个匹配文件 → 预览返回 50 条（或返回 10 条但带明确的截断标记）；变异：agent 端改回硬编码 10，该用例必须变红 |
-| **归属** | 未排期。**不阻塞任何在途刀**；宜与 `phase-3-rft.md` 遗留项一并清理 |
+| **归属** | 未排期。**不阻塞任何在途刀**；宜与归档的 `docs/tasks/archive/phase-3-rft.md` 遗留项一并清理 |
 | **B 重判（2026-10-27）** | **不挡试点** — dry-run 是预览辅助，1–10 条真实生效，缺截断标记属 API 易用性缺口，无数据风险。证据：`agent/cmd/agent/main.go:1096,1136`、`agents.go:654-658,711`（2026-10-27 复核） |
 
 - 已关闭 Bug：[`closed.md`](closed.md)

@@ -1,3 +1,5 @@
+<!-- status: archived; archived-on: 2026-12-03; current-entry: docs/tasks/active.md -->
+
 # 05 — 跨模块契约与文档一致性
 
 > 本章回答第三个问题："文档与代码脱节在哪"。
@@ -36,7 +38,7 @@
 
 ## 4. 无文档的"口头契约"（复发风险最高）
 
-> **✅ 已成文（CC-10）**：V-1…V-4 已汇总至 [`docs/design/contracts.md`](../../design/contracts.md)
+> **✅ 已成文（CC-10）**：V-1…V-4 已汇总至 [`docs/design/contracts.md`](../../../design/contracts.md)
 > （参考索引，权威仍是代码）。下表「现居住地」为发现时的原始状态，保留作背景。
 
 | # | 契约 | 现居住地（发现时） |

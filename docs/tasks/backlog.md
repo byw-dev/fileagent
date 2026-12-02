@@ -70,7 +70,7 @@ FI/smoke 的容器与端口残留会让下一次运行被 fail-closed 预检拒�
 
 ### `phase-3-rft.md` 遗留项逐条核对（2026-09-13 立）
 
-`docs/tasks/phases/phase-3-rft.md` 已于 2026-09-13 从「⬜ 待执行」改标为
+`docs/tasks/archive/phase-3-rft.md` 已于 2026-09-13 从「⬜ 待执行」改标为
 **「📦 历史规格（主体已落地）」**——但 **没有人逐条审过这份 ~900 行的规格**。
 
 - **已知未落地的只有一条**：`[collection].dry_run_limit`（该文「`config.toml` 新增」一节），
@@ -99,7 +99,7 @@ FI/smoke 的容器与端口残留会让下一次运行被 fail-closed 预检拒�
 
 ### QG 瘦身后剩余单元（2026-10-12 立，里程碑 B 期间不做）
 
-[`quality-gates.md`](quality-gates.md) 按里程碑 B 瘦身后留下的单元，设计、派工 spec、变异矩阵都已写好，恢复时直接照用：
+[`quality-gates.md`](archive/quality-gates.md) 按里程碑 B 瘦身后留下的单元，设计、派工 spec、变异矩阵都已写好，恢复时直接照用：
 - **QG-1**：排除生成代码的覆盖率计算 + `COVERAGE_MIN` 门槛（棘轮，只准上调）。B1 只打印覆盖率，不设闸。
 - **QG-5 / QG-5b / QG-6**：webui 的 vitest + lint PR 门（22 文件 / 176 用例从没在 CI 跑过）、Node 版本钉法（`.nvmrc` + `engine-strict`）、workflow source-of-truth 静态守卫、Corepack 表述修正。
 - 恢复后，QG-7 再补登记 `lint + test + build` 与 `workflows source-of-truth guard` 两个 required context。
@@ -183,14 +183,14 @@ FI/smoke 的容器与端口残留会让下一次运行被 fail-closed 预检拒�
 ## T4-5 — Agent 重命名 ✅ 已交付（CC-8）
 
 已作为 **CC-8** 实现并合并：`PATCH /api/v1/agents/:id`（super_admin）+ sqlc `UpdateAgentName` + webui 详情页
-重命名 Modal。见 PR **#58** / **D-021** 与 `docs/tasks/core-completeness.md` CC-8 行。原详细规格已随实现落地，不再在此维护。
+重命名 Modal。见 PR **#58** / **D-021** 与 `docs/tasks/archive/core-completeness.md` CC-8 行。原详细规格已随实现落地，不再在此维护。
 
 ---
 
 ## T4-6 — 采集规则原地编辑 ✅ 已交付（CC-9）
 
 已作为 **CC-9** 实现并合并：`PUT .../rules/{rid}` 全字段双形态更新（含 active 热重载）+ webui RuleForm edit 模式。
-见 PR **#56–#57** / **D-020** 与 `docs/tasks/core-completeness.md` CC-9 行。原详细规格已随实现落地，不再在此维护。
+见 PR **#56–#57** / **D-020** 与 `docs/tasks/archive/core-completeness.md` CC-9 行。原详细规格已随实现落地，不再在此维护。
 
 ---
 
@@ -216,7 +216,7 @@ CP↔MinIO 不再 hairpin。
 
 **WR-1 地基已合并**（PR #66/#67：主题 token / 暗色闪烁修复 / 固定侧栏 / `StatusBadge` / 时间 util / 共享外壳），
 被元数据 track 的 MT-6 复用。**WR-2…WR-10 于 2026-07-10 暂停**（价值优先：先建元数据核心，见
-[`metadata-phase1.md`](metadata-phase1.md)）。分期、验收清单、恢复方法均在权威追踪文件
+[`metadata-phase1.md`](archive/metadata-phase1.md)）。分期、验收清单、恢复方法均在权威追踪文件
 [`webui-redesign-impl.md`](webui-redesign-impl.md)。实施采用**在现有基线上改造（非重写）**。
 
 ## 元数据 / 标签 / 数据集能力（epic · 已拍板 6c，D-025）→ **Phase 1 已收官**，见专项追踪文件
@@ -227,7 +227,7 @@ CP↔MinIO 不再 hairpin。
 ~~**Phase 1 · 受控标签**已从"待规划"升级为**当前选定 track**（2026-07-10 价值优先决策，WR-2…10 暂停让位）~~
 ⚠️ **已过期**：**Phase 1（MT-1…MT-6）已于 2026-07-14 全部收官**（PR #69–#79），
 既不是「当前选定 track」，也不需要「起手 MT-1+MT-2」。任务拆分、验收要点与执行纪律见
-[`metadata-phase1.md`](metadata-phase1.md)（含收官 banner）。
+[`metadata-phase1.md`](archive/metadata-phase1.md)（含收官 banner）。
 **Phase 2（数据集 / 血缘）按信号触发，未排期。**
 当前执行顺序见 [`active.md`](active.md)「下一步」。
 
@@ -242,7 +242,7 @@ D- 子决策与迁移。
 
 | 描述 | 来源 | 优先级 |
 |------|------|--------|
-| `auth.go OIDCCallback` 始终返回 501（设计文档标注为"预留扩展"，可接受） | phase3-readiness-audit.md B-7 | ⚪ P3 |
+| `auth.go OIDCCallback` 始终返回 501（设计文档标注为"预留扩展"，可接受） | `docs/reports/archive/phase3-readiness-audit.md` B-7 | ⚪ P3 |
 | `append_mode=tail` 断点续传的 SQLite schema migration（当前直接修改 schema const） | P3-P4 | ⚪ P3 |
 | 前后端 JSON 契约应引入 OpenAPI spec 自动校验，避免再次出现 T3-2-FIX 类问题 | T3-2-FIX 根本原因复盘 | ⚪ P3 |
 | Web UI 页面使用 MSW（Mock Service Worker）补充真实 API 格式的集成测试 | T3-2-FIX 根本原因复盘 | ⚪ P3 |

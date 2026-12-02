@@ -179,7 +179,7 @@ CREATE TABLE tag_audit (
 
 迁移 → sqlc 查询 → indexer 打标引擎 → 词表/待确认/文件筛选/手动批量打标 API → 回溯打标 worker → webui `7a–7d`。
 （每步独立 PR + review；改动契约前在 `DECISIONS.md` 记录。）
-**实施追踪**：[`docs/tasks/metadata-phase1.md`](../tasks/metadata-phase1.md)（MT-1…MT-6）。
+**实施追踪**：[`docs/tasks/archive/metadata-phase1.md`](../tasks/archive/metadata-phase1.md)（MT-1…MT-6）。
 
 ---
 

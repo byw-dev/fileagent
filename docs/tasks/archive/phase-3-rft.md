@@ -1,3 +1,5 @@
+<!-- status: archived; archived-on: 2026-12-03; current-entry: docs/tasks/active.md -->
+
 # phase-3-rft.md — 采集规则重构（Rule Field & Template）任务规格
 
 > **状态**：📦 **历史规格（主体已落地，勿照此执行）**——主要交付物已存在

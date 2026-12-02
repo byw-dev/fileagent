@@ -1,3 +1,5 @@
+<!-- status: archived; archived-on: 2026-12-03; current-entry: docs/tasks/active.md -->
+
 # 02 — Edge Agent 与设计文档对照
 
 > 对照基准：`docs/design/system-design.md` 第四章 + 附录 C.2

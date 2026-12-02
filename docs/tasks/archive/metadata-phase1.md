@@ -1,3 +1,5 @@
+<!-- status: archived; archived-on: 2026-12-03; current-entry: docs/tasks/active.md -->
+
 # metadata-phase1.md — 元数据 6c Phase 1 实现（受控标签）
 
 > ## ✅ 已收官（2026-07-14）：MT-1…MT-6 全部合并（PR #69–#79）
@@ -8,9 +10,9 @@
 
 > **目的**：落地元数据/标签核心（D-025 混合模型 6c 的 Phase 1）。这是系统的**核心价值层**——
 > 文件传 MinIO 是地基，给文件维护有语义的元数据/标签才是采集系统存在的意义。
-> **权威设计**：[`docs/design/metadata-model.md`](../design/metadata-model.md)（P1.1–P1.7）。决策：`DECISIONS.md` D-025（含 2026-07-10 补充）。
+> **权威设计**：[`docs/design/metadata-model.md`](../../design/metadata-model.md)（P1.1–P1.7）。决策：`DECISIONS.md` D-025（含 2026-07-10 补充）。
 > **范围**：纯 CP + webui + 迁移，**不改 agent / 不改 `proto/v1/agent.proto`**（打标在 CP 索引侧）。
-> **来由**（2026-07-10 产品决策）：暂停 WR-2…WR-10 页面换皮（见 [`webui-redesign-impl.md`](webui-redesign-impl.md)），
+> **来由**（2026-07-10 产品决策）：暂停 WR-2…WR-10 页面换皮（见 [`webui-redesign-impl.md`](../webui-redesign-impl.md)），
 > 价值优先转向本 track。UI 用 WR-1 已合并的 token 做到「够用一致」即可，不追像素。
 
 ---

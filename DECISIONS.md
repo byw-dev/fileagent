@@ -470,7 +470,7 @@ JWT 访问令牌长度通常超过 72 字节。bcrypt 在处理超过 72 字节�
 
 **决策日期**：2026-07-03
 **影响范围**：controlplane（`controlplane/internal/api/handler/auth.go` 的 `Refresh`）、webui（`webui/src/services/api.ts`、`webui/src/store/auth.ts`）、sdk/python（`sdk/python/fileagent/auth.py`）
-**背景报告**：`docs/reports/design-gap-analysis/`（G-1，06 报告 E-2）
+**背景报告**：`docs/reports/archive/design-gap-analysis/`（G-1，06 报告 E-2）
 
 ### 背景
 
@@ -516,7 +516,7 @@ JWT 访问令牌长度通常超过 72 字节。bcrypt 在处理超过 72 字节�
 
 **决策日期**：2026-07-03
 **影响范围**：controlplane（config、agent manager）、agent（grpcclient）
-**背景报告**：`docs/reports/design-gap-analysis/`（G-2，06 报告 E-1）
+**背景报告**：`docs/reports/archive/design-gap-analysis/`（G-2，06 报告 E-1）
 
 ### 背景
 
@@ -559,7 +559,7 @@ Agent 也能自愈，使 token 时长不再是单点故障。
 
 **决策日期**：2026-07-03
 **影响范围**：controlplane（`internal/api/handler/events.go`、`router.go`、`config`）
-**背景报告**：`docs/reports/design-gap-analysis/`（G-3，01 报告 §1）
+**背景报告**：`docs/reports/archive/design-gap-analysis/`（G-3，01 报告 §1）
 
 ### 背景
 
@@ -594,7 +594,7 @@ MinIO 侧配置 `notify_webhook auth_token`，CP 侧却没消费它。
 
 **决策日期**：2026-07-04
 **影响范围**：agent（queue/grpcclient/main）、controlplane（grpcserver/cache/agents handler）
-**背景报告**：`docs/reports/design-gap-analysis/`（G-4，02 报告 §2）
+**背景报告**：`docs/reports/archive/design-gap-analysis/`（G-4，02 报告 §2）
 
 ### 背景
 
@@ -635,7 +635,7 @@ Agent 心跳一直发送**空 `Heartbeat{}`**（`client.go`、Ping 响应两处�
 
 **决策日期**：2026-07-04
 **影响范围**：controlplane（db read_queries、stats handler、router）、webui（Dashboard）、design §5.11.5/§7.3.1
-**背景报告**：`docs/reports/design-gap-analysis/`（G-5，03 报告 §3）
+**背景报告**：`docs/reports/archive/design-gap-analysis/`（G-5，03 报告 §3）
 
 ### 背景
 
@@ -672,7 +672,7 @@ Dashboard 的"今日上传/存储用量/7 日趋势"一直是**前端拿最近 2
 
 **决策日期**：2026-07-04
 **影响范围**：controlplane（indexer、events handler）、webui（Events/Create）
-**背景**：`docs/tasks/core-completeness.md` CC-1；报告 01 §4
+**背景**：`docs/tasks/archive/core-completeness.md` CC-1；报告 01 §4
 
 ### 背景
 
@@ -705,7 +705,7 @@ Dashboard 的"今日上传/存储用量/7 日趋势"一直是**前端拿最近 2
 
 **决策日期**：2026-07-05
 **影响范围**：controlplane（`cache`、`api/middleware`、`api/router`、`config`）
-**背景**：`docs/tasks/core-completeness.md` CC-4；报告 01 §1；设计 §5.1 + §3.5 Redis Key 表已要求 `ratelimit:api:{user_id}`
+**背景**：`docs/tasks/archive/core-completeness.md` CC-4；报告 01 §1；设计 §5.1 + §3.5 Redis Key 表已要求 `ratelimit:api:{user_id}`
 
 ### 背景
 
@@ -739,7 +739,7 @@ Dashboard 的"今日上传/存储用量/7 日趋势"一直是**前端拿最近 2
 
 **决策日期**：2026-07-05
 **影响范围**：controlplane（`event` 引擎、`api/handler/events`）、webui（Events/Create）
-**背景**：`docs/tasks/core-completeness.md` CC-7；报告 01 §4
+**背景**：`docs/tasks/archive/core-completeness.md` CC-7；报告 01 §4
 
 ### 背景
 
@@ -991,7 +991,7 @@ Makefile（`bundle` 目标）、构建/分发流程
 3. **明确衍生数据入口**（原设计未回答）：ETL 是未来 SDK 消费方，**禁止直连 MinIO 读写**；写入镜像 agent
    数据面（CP 发 STS → 直传 → 注册携带 tags/level/run_id，source=`api`，受同一词表治理）。minio-event
    只做对账兜底。ETL 在系统第一阶段建设完成前不存在，故仅落设计（`metadata-model.md` P2.2/P2.3）。
-4. **实施排期**：Phase 1 提为当前 track（MT-1…MT-6，追踪 `docs/tasks/metadata-phase1.md`），WR-2…10 暂停
+4. **实施排期**：Phase 1 提为当前 track（MT-1…MT-6，追踪 `docs/tasks/archive/metadata-phase1.md`），WR-2…10 暂停
    让位（价值优先）。MT-1+MT-2 薄纵切起手。
 
 ### 落地记录（MT-1 + MT-2，薄纵切第一刀）

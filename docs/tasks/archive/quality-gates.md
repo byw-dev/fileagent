@@ -1,3 +1,5 @@
+<!-- status: archived; archived-on: 2026-12-03; current-entry: docs/tasks/active.md -->
+
 # 质量闸门 track（QG）：让 CI 的绿灯可信
 
 > **这是 `docs/tasks/active.md`「下一步」第 2 条的完整追踪文件**（该条原文只有一行摘要）。
@@ -5,7 +7,7 @@
 
 ## ✂️ 2026-10-12 按里程碑 B 瘦身（先读这一节）
 
-产品定下里程碑 B（换存储 + schema 定型 → 可试点，见 [`active.md`](active.md)）后，本 track 只做直接守护换存储的那一块，即 **B1**：
+产品定下里程碑 B（换存储 + schema 定型 → 可试点，见 [`active.md`](../active.md)）后，本 track 只做直接守护换存储的那一块，即 **B1**：
 - **做**：QG-2（`sts` 门控）+ QG-3 去掉覆盖率闸的部分（`test-gate.sh` + conf + Makefile，三层防静默跳过）+ QG-4（`ci-cp.yml` 起 PG + `.gitignore`）；
   另修一个开测才发现的腐烂测试（`TestBatchTagQueries_Integration`：迁移 000006 去掉 `observed_at`/`source` 默认值后它就一直红着，因为 CI 从没跑过它）。
   覆盖率**只打印**，不设门槛。QG-7 缩小为只登记 `codegen-drift + vet + test`。
