@@ -8,9 +8,9 @@
 > **阶段目标**：完成 Control Plane、Agent、Web UI 的端到端联调闭环（**Python SDK 联调 T3-3 已按产品决策推后**，不再是本阶段收口的必要条件）。
 >
 > **阶段现状（2026-07-04）**：T3-x 采集规则重构完成后，主线**未**线性推进到 T3-3，而是插入了
-> **止血冲刺**（P0+P1 差异，G-1…G-5；见 `docs/reports/design-gap-analysis/` 与 07-summary §五）
-> 和 **core-completeness 冲刺**（CC-1…CC-10；当前入口 `docs/tasks/active.md` + `docs/tasks/core-completeness.md`）。
-> **T3-3 Python SDK 已按产品决策推后**（详见下方 T3-3 段与 `docs/tasks/core-completeness.md` 文末）。
+> **止血冲刺**（P0+P1 差异，G-1…G-5；见 `docs/reports/archive/design-gap-analysis/` 与 07-summary §五）
+> 和 **core-completeness 冲刺**（CC-1…CC-10；当前入口 `docs/tasks/active.md` + `docs/tasks/archive/core-completeness.md`）。
+> **T3-3 Python SDK 已按产品决策推后**（详见下方 T3-3 段与 `docs/tasks/archive/core-completeness.md` 文末）。
 
 ---
 
@@ -43,7 +43,7 @@ T3-3 Python SDK + Control Plane 联调 ⏸️ 已推后
 ## T3-4 / T3-5 / T3-6 — 采集规则重构 ✅
 
 **前置依赖**：T3-2 完成  
-**详细规格**：[`phase-3-rft.md`](phase-3-rft.md)
+**详细规格**：[`phase-3-rft.md`](../archive/phase-3-rft.md)
 
 | ID | 任务 | 状态 |
 |----|------|------|
@@ -56,7 +56,7 @@ T3-3 Python SDK + Control Plane 联调 ⏸️ 已推后
 ## T3-3 — Python SDK + Control Plane 联调 ⏸️ 已推后
 
 > **状态**：按产品决策推后（2026-07-04）——暂无消费方，CP 契约维护好则后期单独开发风险低。
-> 理由与全清单见 `docs/tasks/core-completeness.md` 文末"明确推后"。下列验收标准保留，供日后恢复时使用。
+> 理由与全清单见 `docs/tasks/archive/core-completeness.md` 文末"明确推后"。下列验收标准保留，供日后恢复时使用。
 
 **涉及模块**：sdk/python、controlplane
 
@@ -93,7 +93,7 @@ T3-3 Python SDK + Control Plane 联调 ⏸️ 已推后
 
 **状态**：✅（全部验收项通过，含 T3-5-IMPL-J WebUI 重设计）  
 **关联提交**：`f01598e`、`bbf9378`、`f5537f5`（原始实现）+ T3-5-IMPL-J 提交  
-**审计日期**：2026-05-12（报告：`docs/reports/t3-5-audit-2026-05-12.md`）
+**审计日期**：2026-05-12（报告：`docs/reports/archive/t3-5-audit-2026-05-12.md`）
 
 - 已完成：
   - DB 字段迁移与 sqlc 模型同步（`migrations/000003_rename_rule_fields`）
@@ -139,4 +139,4 @@ T3-3 Python SDK + Control Plane 联调 ⏸️ 已推后
 - T3-1-FIX Agent 生命周期健壮性修复完成
 - T3-1-BUG gRPC 注册链路关键问题修复完成
 
-参考：`docs/tasks/changelog.md` 中 2026-05-07 记录（提交 `e295c05`）。
+参考：git 历史中的 2026-05-07 记录（提交 `e295c05`；原 `docs/tasks/changelog.md` 已删除）。
