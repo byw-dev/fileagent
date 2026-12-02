@@ -9,8 +9,8 @@
 **文件采集同步存储分发系统（FileAgent）**
 
 一套完全私有化部署的文件采集、同步、存储与分发平台。边缘设备上的 Agent
-采集文件后直传 MinIO，Control Plane 负责管理调度，Web UI 提供管理界面，
-SDK 供内部系统集成。
+采集文件后直传对象存储（MinIO 过渡默认 / SeaweedFS 目标，D-037），Control Plane 负责管理调度，
+Web UI 提供管理界面，SDK 供内部系统集成。
 
 详细设计见：`docs/design/system-design.md`
 
@@ -20,8 +20,8 @@ SDK 供内部系统集成。
 
 - 系统明确分为**控制平面**和**数据平面**（`system-design.md` §§1.4, 2.2）。
 - 控制平面：`Agent <-> Control Plane` 走 **gRPC/TLS**；`Web UI / SDK -> Control Plane` 走 **HTTPS REST**。
-- 数据平面：`Agent -> MinIO` 走 **S3 API/TLS**，使用短期 **STS 凭据**，文件内容**不经过** Control Plane。
-- 固定基础设施：**PostgreSQL**（持久化）、**Redis**（TTL/锁/在线状态）、**NATS JetStream**（事件总线）、**MinIO**（对象存储）。
+- 数据平面：`Agent -> 对象存储`（MinIO 过渡默认 / SeaweedFS 目标，D-037）走 **S3 API/TLS**，使用短期 **STS 凭据**，文件内容**不经过** Control Plane。
+- 固定基础设施：**PostgreSQL**（持久化）、**Redis**（TTL/锁/在线状态）、**NATS JetStream**（事件总线）、**对象存储**（MinIO 过渡默认；目标后端 SeaweedFS CE，D-037）。
 
 ---
 
@@ -30,28 +30,26 @@ SDK 供内部系统集成。
 ```
 fileagent/                        # Monorepo 根目录
 ├── CLAUDE.md                     # 本文件（所有 Agent 必读）
-├── TASK_LIST.md                  # 任务总索引（各阶段状态概览 + 导航至 docs/tasks/）
+├── TASK_LIST.md                  # 任务入口索引（轻量导航，不承载状态）
 ├── DECISIONS.md                  # 技术决策记录（修改前必读）
 ├── Makefile                      # 统一构建入口（make build → bin/）
 │
 ├── bin/                          # ⚠️ 编译产物（.gitignore 忽略，不提交）
 │
 ├── docs/
-│   ├── design/
-│   │   ├── system-design.md      # 系统设计文档（架构背景；细节可能滞后于代码）
-│   │   ├── consistency-and-ingest.md  # 写入准入与索引一致性设计（D-030）
-│   │   └── fileagent_design_complete.docx
-│   ├── reports/                  # 审计报告（已归档）
-│   └── tasks/                    # 任务管理（详见 TASK_LIST.md 导航）
+│   ├── design/                   # 当前有效的设计文档（系统设计、写入准入、契约、元数据、UI 重做等）
+│   ├── ops/                      # 部署与运维文档（deployment.md、operations.md）
+│   ├── reports/                  # 审计与调研报告；当前权威报告保留在本目录
+│   │   └── archive/              # 一次性历史报告归档
+│   └── tasks/                    # 任务管理（导航见 TASK_LIST.md）
 │       ├── SCHEMA.md             # 字段定义与状态枚举
-│       ├── active.md             # ⭐ 当前执行入口（轻量）
-│       ├── phases/
-│       │   └── phase-3.md        # 当前 Phase 主线（完整依赖与验收）
+│       ├── active.md             # ⭐ 当前执行入口（唯一权威状态）
+│       ├── consistency-ingest.md # IC track 技术内容（排期以 active.md 为准）
 │       ├── backlog.md            # 待规划任务
-│       ├── changelog.md          # 历史记录索引（兼容入口）
-│       ├── archive/              # 按 Phase 归档的历史完成记录
+│       ├── phases/               # 阶段主线记录（phase-3.md 保留为历史）
+│       ├── archive/              # 已收官 track / 阶段归档
 │       └── bugs/
-│           ├── open.md           # 未解决 Bug（Agent 可直接消费）
+│           ├── open.md           # 缺陷账本（计数与卡片状态的唯一事实来源）
 │           └── closed.md         # 已关闭 Bug 归档
 │
 ├── proto/                        # ⚠️ 契约文件，修改须知会所有模块
@@ -363,65 +361,27 @@ docker compose -f deploy/docker-compose.test.yml down -v
 | 决策点 | 结论 |
 |--------|------|
 | Agent ↔ Control Plane 通信 | gRPC 双向流，不用 WebSocket |
-| Agent 文件上传 | 直传 MinIO，不经过 Control Plane |
+| Agent 文件上传 | 直传对象存储（MinIO 过渡默认 / SeaweedFS 目标，D-037），不经过 Control Plane |
 | Agent 身份认证 | Bearer JWT Token，第一版不启用 mTLS |
 | 数据库主键 | 统一 UUID v4 |
 | 分页方式 | Cursor-based pagination，不用 offset |
 | Agent 本地持久化 | SQLite，不用其他嵌入式 DB |
 | 多租户 | 第一版单组织，org_id 字段已预留 |
 | Control Plane HA | 第一版单实例，无状态设计为 HA 预留 |
-| 对象存储 | 替换目标 SeaweedFS CE；MinIO 只作过渡（自持镜像，D-036）；运行时只抽象「存储事件源」（见 D-037）。代码与本文其余部分仍以 MinIO 描述现状 |
+| 对象存储 | 替换目标 SeaweedFS CE；MinIO 只作过渡（当前代码默认后端，自持镜像，D-036）；运行时只抽象「存储事件源」（见 D-037） |
 | 二进制构建与输出 | `make build` → `bin/`（纯 Go）；`make bundle` 产出含 Web UI 的单文件 CP（见 D-022）；禁止提交编译产物（见 D-003） |
 
 ---
 
 ## 当前阶段
 
-当前为 **Phase 3 — 集成联调**。已完成一轮"止血冲刺"：全面差异分析
-（`docs/reports/design-gap-analysis/`）后，**P0 与 P1 差异均已修复合并**：
-- P0：G-1 refresh 契约（D-012）、G-2 Agent token 生命周期（D-013）、G-3 minio-event 鉴权（D-014）
-- P1：G-4 心跳遥测（D-015）、G-5 Dashboard 统计端点（D-016）
-- 另含一次文档同步（PR #42，回填 design + 纠正权威定性）
-
-止血冲刺后进入 **core-completeness 冲刺**（核心模块 webui+CP+Agent 剩余缺口，清单见
-`docs/tasks/core-completeness.md`）。**该冲刺已全部收官**：CC-1/2/4/5/6/7/8/9/10 完成
-（PR #47–#59，D-017…D-021），**CC-3 已推后**（低价值，tmp-uploads 未接入 + bucket policy 冗余）。
-
-其后进入 **Phase 4 收尾**，已合并：**D-022** Web UI 嵌入 CP 单二进制（PR #60）、**D-023** 迁移嵌入 +
-部署脚手架/运维文档 T4-3（PR #61）、**D-024** MinIO internal/public endpoint 拆分（PR #62）、
-**D-025** 元数据模型 6c 拍板 + Web UI 重做设计（PR #63）。
-
-**上一 track 已收官（2026-07-14）**：**元数据 6c Phase 1**（受控标签，MT-1…MT-6，PR #69–#79）——全链路完成
-（迁移 5 表 + `retag_jobs` → indexer 打标 → 词表/待确认/单文件·批量打标 API → 回溯 worker → 四屏 UI 7a–7d）。
-追踪 `docs/tasks/metadata-phase1.md`，落地 `DECISIONS.md` D-025 各「落地记录」，架构回填 `system-design.md` §3.3.8/§5.8。
-**当前 track（2026-09-08 拍板）**：**写入准入与索引一致性（IC-0…IC-15）**——2026-09-08 审计发现
-**Agent 数据面从未端到端跑通过**（拿不到 STS 凭据 / 从不上报 `UploadResult` / policy 前缀不匹配 / 缺 multipart 权限），
-且不存在任何 MinIO↔PostgreSQL 对账机制。决策 **D-030**（不换存储层——**该条已被 D-037 取代，目标改为 SeaweedFS CE**；STS grant + 注册 outbox + 分片对账）、
-**D-031**（事件传输 webhook → NATS JetStream）。设计 `docs/design/consistency-and-ingest.md`，
-追踪 `docs/tasks/consistency-ingest.md`，缺陷 `docs/tasks/bugs/open.md`（IC-BUG-1…IC-BUG-58，**已关 41 / 撤销 1 / 未关 16、挡试点 1（58）、待判定 0**——51、40、57、48 均已修；58 为 2026-11-10 自 48 拆出的新卡，同日判定**挡试点**（用户确认试点存在原地更新、内容增加的文件）；**2026-11-09 关闭 48 之前的快照**：已关 40 / 未关 16 / 挡试点 1（48）；再往前 2026-11-09 关闭 57 之前：已关 39 / 未关 17；再往前 2026-11-06 关闭 40 之前的快照：已关 38 / 未关 18 / 挡试点 3（40、48、51），再往前 2026-10-27 里程碑 B 重判口径为挡试点 3 / 不挡试点 14 / MinIO 专属 2 / 已失效 0 / 待产品定 0，旧口径「2 挡（7/40）/ 13 可推 / 3 拆半（IC-4a 关 6/9）」为历史）。
-顺序：IC-0 文档基线 → 止血 IC-1 ✅ → **IC-2c** ✅（webhook 键解码，PR #96）→ **IC-2a** ✅（上报主路径，原子刀，PR #98；
-开工前先修掉挡路的 IC-BUG-36/35——CP 凭据被建成 root 的 service account，而 MinIO 不允许 service account 调 `AssumeRole`，
-**全新环境从来签不出 STS**，PR #97）→ **IC-5** ✅（采集正确性，PR #100）→ **IC-2b** ✅（下发链路鲁棒性，PR #103）→
-**IC-3** ✅（续传落盘 + 孤儿分片清理，PR #105，六轮 review）→ **D-034** ✅（路径模板保留字 `{time}` 改名 `{submit_time}`、优先级对齐、保留字成文对齐三端，PR #106，六轮 review）→ **IC-4a（①③ + 死信表）已收官——(d) 只落了 `active=true` 标记位、强制解封归 IC-12 的验收；IC-4 ② 归 IC-4b；~~下一刀在 IC-4b / IC-15 之间选~~（IC-SEC-2 随 PR #109、IC-BUG-44/43 随 PR #108 收官）**
-⚠️ **该「下一刀」已作废**（2026-09-24，A 基线审计后重排）：IC 残留项在「CI 绿灯可信 + 账本重判」
-之前都不动。**当前执行顺序以 [`docs/tasks/active.md`](docs/tasks/active.md) 的「当前里程碑 B」一节为准**（2026-10-12：换存储 + schema 定型 → 可试点）。
-~~→ 地基 IC-6/7 → 准入 IC-8…10 → 对账 IC-11…13 → 血缘 IC-14 → **tail 重做 IC-15**~~
-⚠️ **该执行链同样已作废**（2026-09-24）——其中 IC-6/7、IC-11…13、IC-15 均在 `active.md`
-「下一步」的**「明确不做」**清单里。
-**⚠️ `append_mode=tail` 当前会静默丢数据**（IC-BUG-46 🔴 P0：`singlePartUpload` 把只含增量的内容整体替换对象）——
-**IC-3 先 fail-closed 挡掉**（规则创建 422 + 上传路径显式失败），**正确实现（滚动分块 + 服务端合并）见 IC-15**。
-**路径模板保留字的权威清单在 `docs/design/contracts.md` V-3**（D-034 起三端对齐；`{time}` 已弃用为 `{submit_time}` 的别名，仍可用）。
-**止血阶段已于 2026-09-11 收官**（#93→#94→#96→#97→#98），数据面主路径已有 live 证据。
-**开工前先读 `consistency-ingest.md` 顶部的「🟢 止血阶段已收官——新会话从这里开工」与「分诊结论」两节**——判据已重判，旧口径的「可推/挡」不能直接沿用。
-**WR track（Web UI 重做 WR-2…10）暂停让位**，追踪 `docs/tasks/webui-redesign-impl.md`。proto→buf 已落地（D-032）。
-
-**已按产品决策推后**（2026-07-04）：**T3-3（Python SDK）/ T4-4（Java SDK）**——暂无消费方；
-契约单一权威/OpenAPI 校验（G-8/G-9）、结构性文档重构（design 去重指针化、CLAUDE.md 减肥）、
-Prometheus 指标（T4-1）、Agent `disks`/`upload_bps` 遥测、存储物理用量。止血冲刺回顾见
-`docs/reports/design-gap-analysis/07-summary.md` §五。
-
-当前任务与状态以 `docs/tasks/active.md` + `docs/tasks/consistency-ingest.md` 为准；
-`TASK_LIST.md` 提供总索引。
+**里程碑 B：换存储 + schema 定型 → 可试点**（2026-10-12 产品拍板）。目标 A（采集 → 索引 → 下载端到端）
+已于 2026-09-24 审计确认达成；当前目标是在真实环境试点之前完成 SeaweedFS 切换（D-037）与检索/数据时间 schema 定型。
+存储现状：MinIO 是**过渡默认**（`STORAGE_EVENT_SOURCE` 默认 `minio_webhook`，部署脚本 `FA_STORAGE` 默认 `minio`），
+**SeaweedFS CE 是目标后端（D-037），尚未完全迁移**。唯一的挡试点缺陷见
+[`docs/tasks/active.md`](docs/tasks/active.md)（具体卡号只在 active.md 维护）。
+**进度、剩余项与「明确不做」清单只以 [`docs/tasks/active.md`](docs/tasks/active.md) 为准**；
+Phase 3 已完成，`docs/tasks/phases/phase-3.md` 保留为历史主线记录。
 
 > **文档权威优先级**（层级从高到低）：
 > 1. **代码是最终真相**——`proto/v1/agent.proto`、`controlplane/migrations/`、
@@ -434,8 +394,8 @@ Prometheus 指标（T4-1）、Agent `disks`/`upload_bps` 遥测、存储物理�
 
 **开始任务前必须确认（按顺序）：**
 1. 读本文件（`CLAUDE.md`）全文。
-2. 读 `docs/tasks/active.md` 确认当前 Phase 和前置依赖。
-3. 读 `docs/tasks/phases/phase-3.md` 获取当前 Phase 主线与验收标准。
+2. 读 `docs/tasks/active.md` 确认当前里程碑、剩余项与前置依赖。
+3. 若要了解历史主线，读 `docs/tasks/phases/phase-3.md`（历史记录，不承载当前状态）。
 4. 若涉及 Bug 修复，读 `docs/tasks/bugs/open.md`。
 5. 阅读 `docs/design/system-design.md` 中与本次任务相关的章节。
 6. 若要修改共享契约文件，先在 `DECISIONS.md` 中记录决策。
