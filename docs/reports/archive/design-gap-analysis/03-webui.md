@@ -1,3 +1,5 @@
+<!-- status: archived; archived-on: 2026-12-03; current-entry: docs/tasks/active.md -->
+
 # 03 — Web UI 与设计文档对照
 
 > 对照基准：`docs/design/system-design.md` 第七章

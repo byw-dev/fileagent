@@ -1,7 +1,9 @@
+<!-- status: archived; archived-on: 2026-12-03; current-entry: docs/tasks/active.md -->
+
 # core-completeness.md — 核心模块补完备清单
 
 > **目的**：止血冲刺（P0+P1）收官后，聚焦 **webui + CP + Agent** 三个核心模块的剩余缺口。
-> **来源**：`docs/reports/design-gap-analysis/`（01 CP / 02 Agent / 03 webui）。
+> **来源**：`docs/reports/archive/design-gap-analysis/`（01 CP / 02 Agent / 03 webui）。
 > **优先级原则**：**空心陷阱 / 数据安全优先**——最侵蚀信任的是"看起来完成实则不触发"的功能。
 > **不在本清单**（已按产品决策推后，见文末）：SDK、Prometheus 监控、契约工具化、结构性文档重构。
 

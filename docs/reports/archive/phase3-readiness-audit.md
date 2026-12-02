@@ -1,3 +1,5 @@
+<!-- status: archived; archived-on: 2026-12-03; current-entry: docs/tasks/active.md -->
+
 # Phase 3 集成测试准入分析报告
 
 > **初版审计日期**：2026-05-06（T2-X8 完成前）

@@ -1,3 +1,5 @@
+<!-- status: archived; archived-on: 2026-12-03; current-entry: docs/tasks/active.md -->
+
 # 设计差异全面分析 — 范围与计划
 
 > **日期**：2026-07-03
@@ -14,7 +16,7 @@
 
 - `controlplane` 与 `agent` 均编译通过（`go build ./...` exit 0）。
 - `docs/tasks/bugs/open.md` 当前无未解决 Bug。
-- 早期审计报告 `phase3-readiness-audit.md` 指出的功能缺口经抽查**均已修复**：
+- 早期审计报告 `../phase3-readiness-audit.md` 指出的功能缺口经抽查**均已修复**：
   - B-1：预签名 URL 现使用 `bucket.Name`（`files.go:258`），不再是 UUID。
   - B-2：presign TTL 已改为 15 分钟（`files.go:257`）。
   - B-5：`tail` / `close_wait` 已在 watcher/uploader/queue 中实现。

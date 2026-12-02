@@ -1,3 +1,5 @@
+<!-- status: archived; archived-on: 2026-12-03; current-entry: docs/tasks/active.md -->
+
 # 06 — 动态端到端验证结果
 
 > 环境：本地 `docker-compose.dev.yml`（PG/Redis/MinIO/NATS 全 healthy）

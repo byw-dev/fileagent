@@ -5,7 +5,7 @@
 > 集中成表并**指向权威代码位置**，供跨模块开发（CP ↔ webui ↔ SDK）快速对齐。
 > **发现本文件与代码不符，一律以代码为准，并回来订正本文件。**
 >
-> 来源：`docs/reports/design-gap-analysis/05-contracts.md` §4「无文档的口头契约」（V-1…V-4）；
+> 来源：`docs/reports/archive/design-gap-analysis/05-contracts.md` §4「无文档的口头契约」（V-1…V-4）；
 > V-5 来自存储层替代调研（`docs/reports/storage-layer-eval.md`）。
 > 这些约定在 CC-8 / CC-9 开发期间被反复踩到（`mode` 大小写、status 枚举映射），故成文防复发。
 
@@ -368,6 +368,6 @@ agent 侧继续按 deprecated 别名渲染，见上方系统变量表），**经
 
 - 契约文件总规则：`CLAUDE.md`「契约文件」表 + 「文档权威优先级」块
 - 技术决策：`DECISIONS.md`（D-007 分页、D-010 trollsift、D-018 限流、D-019 事件动作、D-020 规则编辑）
-- 差异分析出处：`docs/reports/design-gap-analysis/05-contracts.md` §4
+- 差异分析出处：`docs/reports/archive/design-gap-analysis/05-contracts.md` §4
 - 单一权威 / 自动校验（OpenAPI + MSW，本文件的工具化后继）：G-8/G-9，已按产品决策推后
-  （见 `docs/tasks/core-completeness.md` 文末「明确推后」）
+  （见 `docs/tasks/archive/core-completeness.md` 文末「明确推后」）
